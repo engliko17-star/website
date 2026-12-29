@@ -1,10 +1,14 @@
 /* Планер открывается и без интернета. Здесь хранится только сам сайт, записей тут нет. */
-const C='planer-app-1',F='planer-fonts-1',SHELL=['./','./manifest.json','./icon-192.png','./icon-512.png'],NAME='planer-';
+const C='planer-app-2',F='planer-fonts-1',SHELL=['./','./manifest.json','./icon-192.png','./icon-512.png','./badge.png'],NAME='planer-';
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>Promise.all(SHELL.map(u=>c.add(new Request(u,{cache:'reload'})).catch(()=>{})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith(NAME)&&n!==C&&n!==F).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET')return;
  /* страница: сначала свежая из интернета, если его нет или он очень медленный, то сохранённая */
  if(r.mode==='navigate'&&u.origin===location.origin){const net=fetch(u.origin+u.pathname+u.search,{cache:'no-cache'}).then(async x=>{if(x.ok)await caches.open(C).then(c=>c.put('./',x.clone())).catch(()=>{});return x});e.waitUntil(net.catch(()=>{}));
   e.respondWith((async()=>{const old=await caches.open(C).then(c=>c.match('./'));if(!old)return net;try{const x=await Promise.race([net,new Promise(z=>setTimeout(z,6000))]);return x&&x.ok?x:old}catch{return old}})());return}
- if(u.origin===location.origin&&/(manifest\.json|icon-\d+\.png)$/.test(u.pathname)){e.respondWith(fetch(r).then(x=>{if(x.ok)caches.open(C).then(c=>c.put(r,x.clone())).catch(()=>{});return x.clone()}).catch(()=>caches.match(r).then(x=>x||Response.error())));return}
+ if(u.origin===location.origin&&/(manifest\.json|icon-\d+\.png|badge\.png)$/.test(u.pathname)){e.respondWith(fetch(r).then(x=>{if(x.ok)caches.open(C).then(c=>c.put(r,x.clone())).catch(()=>{});return x.clone()}).catch(()=>caches.match(r).then(x=>x||Response.error())));return}
  if(u.host==='fonts.googleapis.com'||u.host==='fonts.gstatic.com')e.respondWith(caches.open(F).then(async c=>{const old=await c.match(r);if(old)return old;const x=await fetch(r);if(x.ok||x.type==='opaque')c.put(r,x.clone()).catch(()=>{});return x}))});
+/* уведомления: ключ для названий лежит только на этом устройстве */
+const key=()=>new Promise(ok=>{const q=indexedDB.open('pl27push',1);q.onupgradeneeded=()=>q.result.createObjectStore('k');q.onerror=()=>ok(null);q.onsuccess=()=>{const g=q.result.transaction('k').objectStore('k').get('key');g.onsuccess=()=>{q.result.close();ok(g.result||null)};g.onerror=()=>ok(null)}}),raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+self.addEventListener('push',e=>e.waitUntil((async()=>{let m={},o={t:'Планер',b:'Есть напоминание, загляните'};try{m=e.data.json();const[iv,ct]=m.c.split('.'),k=await key();o=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:raw(iv)},k,raw(ct))))}catch{}await self.registration.showNotification(o.t,{body:o.b,icon:'icon-192.png',badge:'badge.png',tag:m.i||'planer',lang:'ru'})})()));
+self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil((async()=>{for(const w of await clients.matchAll({type:'window',includeUncontrolled:true}))if(w.url.startsWith(self.registration.scope))return w.focus();return clients.openWindow('./#today')})())});
